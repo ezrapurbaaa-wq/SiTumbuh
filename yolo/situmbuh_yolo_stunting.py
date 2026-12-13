@@ -26,7 +26,7 @@ except ImportError:
 # ==================================================================
 SERIAL_PORT = "com3"
 BAUD_RATE = 115200
-CAM_INDEX = 1
+CAM_INDEX = 0
 # Rotasi kamera agar tampil vertikal: 0 (normal), 90 (searah jarum jam), 180, 270 (berlawanan jarum jam)
 CAM_ROTATE = 270
 FRAME_W, FRAME_H = 640, 480
@@ -1016,9 +1016,9 @@ HTML_PAGE = r"""<!doctype html>
   <meta charset="utf-8">
   <title>SiTumbuh - YOLO Pose &amp; Deteksi Stunting</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 980px; margin: 20px auto; padding: 0 16px; background: #0f172a; color: #f1f5f9; }
+    body { font-family: system-ui, sans-serif; max-width: 1360px; margin: 14px auto; padding: 0 14px 18px; background: #0f172a; color: #f1f5f9; }
     h2 { margin-bottom: 12px; }
-    .layout { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.95fr); gap: 16px; align-items: start; }
     @media (max-width: 800px) { .layout { grid-template-columns: 1fr; } }
     .card { background: #1e293b; padding: 16px; border-radius: 12px; margin-bottom: 14px; }
     .val { font-size: 1.9rem; font-weight: 700; color: #4ade80; }
@@ -1034,8 +1034,8 @@ HTML_PAGE = r"""<!doctype html>
     button.danger { background: #dc2626; }
     input, select { padding: 8px 10px; border-radius: 6px; border: 1px solid #334155; background: #0f172a; color: #f8fafc; width: 100%; box-sizing: border-box; margin-top: 4px; }
     label { font-size: 0.85rem; color: #cbd5e1; display: block; margin-top: 8px; }
-    .cam-wrap { position: relative; width: 100%; cursor: crosshair; }
-    #cam { width: 100%; max-height: 560px; min-height: 280px; border-radius: 10px; background: #000; display: block; object-fit: contain; }
+    .cam-wrap { position: relative; width: 100%; max-width: 520px; aspect-ratio: 3 / 4; max-height: 680px; min-height: 280px; margin: 0 auto; cursor: crosshair; overflow: hidden; background: #000; border-radius: 10px; }
+    #cam { width: 100%; height: 100%; max-height: none; min-height: 0; border-radius: 10px; background: #000; display: block; object-fit: contain; }
     #calib_svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
     small { color: #94a3b8; word-break: break-word; }
     .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -1127,24 +1127,10 @@ HTML_PAGE = r"""<!doctype html>
         <div style="margin-top:6px;"><small id="koreksi_info">-</small></div>
       </div>
 
-      <div class="card">
-        <strong>Cek Status Stunting (Permenkes No. 2/2020)</strong>
-        <div class="row2">
-          <div>
-            <label>Usia Anak (bulan, 0&ndash;60)</label>
-            <input type="number" id="usia" value="24" min="0" max="60">
-          </div>
-          <div>
-            <label>Jenis Kelamin</label>
-            <select id="jk">
-              <option value="L">Laki-laki</option>
-              <option value="P">Perempuan</option>
-            </select>
-          </div>
-        </div>
-        <button onclick="hitungStunting()" style="width:100%; margin-top:10px;">Hitung Stunting (TB/U, BB/U, BB/TB)</button>
+      <div class="card" id="hasil_stunting_card">
+        <strong>Penilaian Hasil di SiTumbuh</strong>
         <div id="hasil_stunting" style="margin-top:10px;">
-          <small>Tunggu sampai tinggi final dan berat terkunci muncul, lalu klik Hitung.</small>
+          <small>Setelah berat dan tinggi final tersedia, tekan tombol Simpan &amp; Hitung Hasil pada halaman SiTumbuh. Penilaian akan menggunakan data anak yang dipilih pada langkah sebelumnya.</small>
         </div>
       </div>
     </div>
@@ -1154,6 +1140,21 @@ HTML_PAGE = r"""<!doctype html>
     let calibPts = [];   // [x, y, cm] dalam piksel asli frame
     let isLocked = false;
     let sesiId = null;
+
+    function laporKeSiTumbuh(type, payload = {}) {
+      if (window.parent === window) return;
+      try { window.parent.postMessage({ source: 'situmbuh-iot', type, ...payload }, '*'); } catch (_) {}
+    }
+    function laporTinggiFrame() {
+      const height = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
+      laporKeSiTumbuh('resize', { height });
+    }
+    window.addEventListener('load', laporTinggiFrame);
+    window.addEventListener('resize', laporTinggiFrame);
+    if ('ResizeObserver' in window) {
+      const iotResizeObserver = new ResizeObserver(laporTinggiFrame);
+      iotResizeObserver.observe(document.body);
+    }
 
     function esc(s) {
       return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1286,7 +1287,7 @@ HTML_PAGE = r"""<!doctype html>
 
         const s = d.sesi;
         if (sesiId !== null && s.id !== sesiId) {
-          document.getElementById('hasil_stunting').innerHTML = '<small>Subjek baru. Tunggu tinggi final dan berat terkunci, lalu klik Hitung.</small>';
+          document.getElementById('hasil_stunting').innerHTML = '<small>Subjek berubah. Hasil sebelumnya dibuang. Setelah pengukuran final tersedia, gunakan Simpan &amp; Hitung Hasil pada halaman SiTumbuh.</small>';
         }
         sesiId = s.id;
         document.getElementById('sesi_id').innerText = s.id;
@@ -1319,6 +1320,21 @@ HTML_PAGE = r"""<!doctype html>
         document.getElementById('koreksi_info').innerText = k.n
           ? `n = ${k.n} | TB = ${k.slope.toFixed(4)} x mentah ${k.intercept >= 0 ? '+' : '-'} ${Math.abs(k.intercept).toFixed(2)} | RMSE ${k.rmse_cm ?? 'n/a'} cm`
           : 'Belum ada koreksi (slope 1, intercept 0).';
+
+        // Kirim status final ke form Laravel yang membungkus halaman ini.
+        // Parent memeriksa origin pesan sebelum memakai nilai ini.
+        laporKeSiTumbuh('status', {
+          sesi: s,
+          tinggi_live_cm: d.tinggi_live_cm,
+          berat_live_kg: d.berat_live_kg,
+          scale_ok: d.scale_ok,
+          scale_state: d.scale_state,
+          status: d.status,
+          fps: d.fps,
+          calib: d.calib,
+          koreksi: d.koreksi
+        });
+        laporTinggiFrame();
       } catch (e) {}
     }
 
@@ -1357,26 +1373,37 @@ HTML_PAGE = r"""<!doctype html>
 
 
 class Handler(BaseHTTPRequestHandler):
+    # Izinkan halaman Laravel lokal membaca API alat. Browser menganggap
+    # port 8000 dan 8080 sebagai origin berbeda, jadi API perlu CORS.
+    ALLOWED_ORIGINS = {"http://127.0.0.1:8000", "http://localhost:8000"}
+
+    def end_headers(self):
+        origin = self.headers.get("Origin", "")
+        if origin in self.ALLOWED_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        super().end_headers()
+
+    def do_OPTIONS(self):
+        # Preflight browser untuk POST dengan Content-Type: application/json.
+        origin = self.headers.get("Origin", "")
+        if origin not in self.ALLOWED_ORIGINS:
+            self.send_response(403)
+            self.end_headers()
+            return
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def _send_json(self, obj, code=200):
         body = json.dumps(obj).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
-        self._izin_situmbuh()
         self.end_headers()
         self.wfile.write(body)
-
-    # [SiTumbuh] Izinkan website Laravel (http://127.0.0.1:8000) membaca data
-    # alat ini. Tanpa header ini browser menolak permintaan dari port lain.
-    def _izin_situmbuh(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-
-    def do_OPTIONS(self):
-        self.send_response(204)
-        self._izin_situmbuh()
-        self.end_headers()
 
     def _read_json(self):
         length = int(self.headers.get("Content-Length", "0"))
@@ -1423,7 +1450,6 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/stream":
             self.send_response(200)
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
-            self._izin_situmbuh()
             self.end_headers()
             try:
                 while True:
@@ -1505,8 +1531,8 @@ def main():
 
     threading.Thread(target=serial_loop, daemon=True).start()
     threading.Thread(target=vision_loop_safe, daemon=True).start()
-    server = ThreadingHTTPServer(("0.0.0.0", WEB_PORT), Handler)
-    print(f"Web aktif di http://localhost:{WEB_PORT}")
+    server = ThreadingHTTPServer(("127.0.0.1", WEB_PORT), Handler)
+    print(f"Web aktif di http://127.0.0.1:{WEB_PORT}")
     try:
         server.serve_forever()
     finally:
